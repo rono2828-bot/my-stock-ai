@@ -12,7 +12,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 st.set_page_config(
-    page_title="메르·샌드타이거 퀀트 AI",
+    page_title="메르·샌드타이거 Top-Down AI",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -29,6 +29,47 @@ st.markdown("""
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "Referer": "https://m.stock.naver.com/"
+}
+
+# ==============================================================================
+# [1단계: 메르 Top-Down] 구조적 병목 · 정책 수혜 섹터별 핵심 대장주 맵
+# ==============================================================================
+MERR_SECTORS = {
+    "⚡ 전력기기 (초고압 변압기·전력망 병목)": [
+        ("코스피", "267260", "HD현대일렉트릭"), ("코스피", "298040", "효성중공업"),
+        ("코스피", "010120", "LS ELECTRIC"), ("코스피", "006260", "LS"),
+        ("코스피", "001440", "대한전선"), ("코스피", "103590", "일진전기")
+    ],
+    "🛡️ 방산·조선 (수주잔고·납기 병목)": [
+        ("코스피", "012450", "한화에어로스페이스"), ("코스피", "079550", "LIG넥스원"),
+        ("코스피", "064350", "현대로템"), ("코스피", "047810", "한국항공우주"),
+        ("코스피", "329180", "HD현대중공업"), ("코스피", "042660", "한화오션"),
+        ("코스피", "010140", "삼성중공업"), ("코스피", "009540", "HD한국조선해양")
+    ],
+    "🏦 금융·지주 밸류업 (자사주 소각·주주환원)": [
+        ("코스피", "105560", "KB금융"), ("코스피", "055550", "신한지주"),
+        ("코스피", "086790", "하나금융지주"), ("코스피", "316140", "우리금융지주"),
+        ("코스피", "138040", "메리츠금융지주"), ("코스피", "005830", "DB손해보험"),
+        ("코스피", "000810", "삼성화재"), ("코스피", "028260", "삼성물산"),
+        ("코스피", "003550", "LG"), ("코스피", "034730", "SK")
+    ],
+    "💄 K-뷰티·식품 수출 (글로벌 점유율 확장)": [
+        ("코스피", "003230", "삼양식품"), ("코스피", "278470", "에이피알"),
+        ("코스피", "192820", "코스맥스"), ("코스피", "161890", "한국콜마"),
+        ("코스피", "097950", "CJ제일제당"), ("코스피", "271560", "오리온"),
+        ("코스닥", "214150", "클래시스"), ("코스닥", "214450", "파마리서치")
+    ],
+    "⚛️ 원전·에너지·비철금속 (자원·전력 안보)": [
+        ("코스피", "034020", "두산에너빌리티"), ("코스피", "052690", "한전기술"),
+        ("코스피", "051600", "한전KPS"), ("코스피", "010130", "고려아연"),
+        ("코스피", "103140", "풍산"), ("코스피", "015760", "한국전력")
+    ],
+    "💾 반도체 소부장·HBM (후공정·패키징 병목)": [
+        ("코스피", "000660", "SK하이닉스"), ("코스피", "005930", "삼성전자"),
+        ("코스피", "042700", "한미반도체"), ("코스피", "009150", "삼성전기"),
+        ("코스닥", "058470", "리노공업"), ("코스닥", "403870", "HPSP"),
+        ("코스닥", "039030", "이오테크닉스"), ("코스닥", "240810", "원익IPS")
+    ]
 }
 
 def parse_num(val):
@@ -69,10 +110,10 @@ def load_macro_data():
     df["USDKRW_Price"] = raw["KRW=X"]
     return df.dropna()
 
-st.title("📈 메르·샌드타이거 × 켈리 AI")
-st.caption(f"기준일: {datetime.today().strftime('%Y-%m-%d')} | 가격결정력(OPM) × 가치배당 × AI × 켈리공식")
+st.title("📈 메르 Top-Down × 샌드타이거 AI")
+st.caption(f"기준일: {datetime.today().strftime('%Y-%m-%d')} | 병목섹터(1단계) → 재무·수급(2단계) → OPM·외인지분·배당성향(3단계)")
 
-with st.expander("💰 내 투자원금 및 켈리 공식(손익비) 설정 열기", expanded=True):
+with st.expander("💰 내 투자원금 및 켈리 공식(손익비) 설정", expanded=True):
     c_cap1, c_cap2, c_cap3 = st.columns(3)
     with c_cap1:
         total_cash = st.number_input("총 투자 원금 (원)", min_value=1000000, max_value=1000000000, value=10000000, step=1000000)
@@ -83,280 +124,341 @@ with st.expander("💰 내 투자원금 및 켈리 공식(손익비) 설정 열�
 
     k_frac = 0.5 if "하프" in kelly_mode else (0.25 if "쿼터" in kelly_mode else 1.0)
 
-tab1, tab2, tab3 = st.tabs(["💎 메르·샌드타이거 AI", "⚡ 단타 슈팅 × 켈리 AI", "🛡️ 승률법칙 백테스트"])
+tab1, tab2, tab3 = st.tabs(["💎 메르 3단계 × 샌드타이거", "⚡ 단타 슈팅 × 켈리 AI", "🛡️ 승률법칙 백테스트"])
 
 # ==============================================================================
-# [탭 1] 메르(가격결정력·수급) × 샌드타이거(재무·배당) × 시황 × 켈리 AI
+# [탭 1] 메르 3단계 프레임워크 (Top-Down 섹터 + Bottom-Up 재무 + 3대 메르 지표)
 # ==============================================================================
 with tab1:
-    st.markdown("**영업이익률 우상향(메르의 가격결정력)** + **샌드타이거 재무·배당** + **시황 AI 반등확률**을 14점 만점으로 채점합니다.")
-    col_s1, col_s2 = st.columns(2)
-    with col_s1:
-        base_min_div = st.slider("기본 최소 배당률 (%)", min_value=2.0, max_value=6.0, value=3.0, step=0.5)
-    with col_s2:
-        scan_scope = st.slider("스캔 종목 범위 (시총 상위)", min_value=100, max_value=600, value=300, step=100)
+    st.markdown("#### 1단계: 메르의 눈 (Top-Down 구조적 병목·정책 수혜 섹터 선택)")
+    scan_mode = st.radio(
+        "분석 범위 선택",
+        ["🎯 병목 섹터 대장주 집중 분석 (권장)", "🌐 전체 시장 시총 상위 스캔"],
+        horizontal=True
+    )
 
-    if st.button("🔍 메르·샌드타이거 × 켈리 발굴 시작", type="primary", key="btn_sandtiger"):
-        p_bar = st.progress(0)
-        status = st.empty()
+    selected_sectors = []
+    scan_scope = 200
+    if "병목 섹터" in scan_mode:
+        selected_sectors = st.multiselect(
+            "향후 1~2년간 수주잔고·단가(P) 상승이 예상되는 병목 섹터를 선택하세요:",
+            list(MERR_SECTORS.keys()),
+            default=list(MERR_SECTORS.keys())[:4]
+        )
+    else:
+        scan_scope = st.slider("전체 시장 스캔 범위 (시총 상위)", min_value=100, max_value=500, value=200, step=100)
 
-        status.text("1/3단계: 글로벌·국내 시황 분석 중...")
-        macro_df = load_macro_data()
-        latest_m = macro_df.iloc[-1]
+    col_f1, col_f2 = st.columns(2)
+    with col_f1:
+        max_per_cut = st.slider("최대 허용 PER (성장 병목주는 20~25배까지 허용)", min_value=10.0, max_value=35.0, value=22.0, step=1.0)
+    with col_f2:
+        min_div_cut = st.slider("최소 배당수익률 (% · 성장주 포함 시 1% 권장)", min_value=0.0, max_value=5.0, value=1.0, step=0.5)
 
-        kospi_ok = latest_m["KOSPI_Above_MA60"] == 1
-        vix_now = float(latest_m["VIX_Level"])
-        usdkrw_now = float(latest_m["USDKRW_Price"])
-        is_danger_market = (not kospi_ok) and (vix_now >= 25.0)
-
-        if is_danger_market:
-            regime = "🔴 약세·공포장"
-            eff_min_div = max(base_min_div, 4.0)
-            eff_max_pbr = 0.85
-            tp_v, sl_v = 0.08, 0.04
-        elif not kospi_ok or vix_now >= 20.0:
-            regime = "🟡 혼조·조정장"
-            eff_min_div = max(base_min_div, 3.5)
-            eff_max_pbr = 1.0
-            tp_v, sl_v = 0.10, 0.05
+    if st.button("🔍 메르 3단계 × 샌드타이거 정밀 분석 시작", type="primary", key="btn_merr"):
+        if "병목 섹터" in scan_mode and not selected_sectors:
+            st.warning("최소 1개 이상의 병목 섹터를 선택해 주세요.")
         else:
-            regime = "🟢 강세·안정장"
-            eff_min_div = base_min_div
-            eff_max_pbr = 1.2
-            tp_v, sl_v = 0.12, 0.05
+            p_bar = st.progress(0)
+            status = st.empty()
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("시황 국면", regime)
-        m2.metric("코스피 60일선", "상회(양호)" if kospi_ok else "하회(주의)")
-        m3.metric("VIX 지수", f"{vix_now:.1f}")
-        m4.metric("원/달러 환율", f"{usdkrw_now:,.1f}원")
+            status.text("1/3단계: 글로벌·국내 시황(코스피·VIX·환율) 분석 중...")
+            macro_df = load_macro_data()
+            latest_m = macro_df.iloc[-1]
 
-        if crash_guard and is_danger_market:
-            st.error("🚨 [하락장 방어막 발동] 공포장 구간이므로 켈리 공식 신규 매수 비중이 0%로 제한됩니다.")
+            kospi_ok = latest_m["KOSPI_Above_MA60"] == 1
+            vix_now = float(latest_m["VIX_Level"])
+            usdkrw_now = float(latest_m["USDKRW_Price"])
+            is_danger_market = (not kospi_ok) and (vix_now >= 25.0)
 
-        candidates_v = []
-        pages_needed = max(1, (scan_scope // 2) // 100)
-        step_cnt = 0
-        total_steps = pages_needed * 2
+            if is_danger_market:
+                regime = "🔴 약세·공포장"
+                tp_v, sl_v = 0.08, 0.04
+            elif not kospi_ok or vix_now >= 20.0:
+                regime = "🟡 혼조·조정장"
+                tp_v, sl_v = 0.10, 0.05
+            else:
+                regime = "🟢 강세·안정장"
+                tp_v, sl_v = 0.12, 0.05
 
-        for m_code, m_name in [("KOSPI", "코스피"), ("KOSDAQ", "코스닥")]:
-            for page in range(1, pages_needed + 1):
-                step_cnt += 1
-                p_bar.progress(int(step_cnt / total_steps * 20))
-                status.text(f"2/3단계: {m_name} 시가총액 상위 종목 수집 중... ({step_cnt}/{total_steps})")
-                url = f"https://m.stock.naver.com/api/stocks/marketValue/{m_code}?page={page}&pageSize=100"
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("시황 국면", regime)
+            m2.metric("코스피 60일선", "상회(양호)" if kospi_ok else "하회(주의)")
+            m3.metric("VIX 지수", f"{vix_now:.1f}")
+            m4.metric("원/달러 환율", f"{usdkrw_now:,.1f}원")
+
+            if crash_guard and is_danger_market:
+                st.error("🚨 [하락장 방어막 발동] 공포장 구간이므로 켈리 공식 신규 매수 비중이 0%로 잠금 처리됩니다.")
+
+            # 분석 대상 종목 리스트 구성
+            candidates_v = []
+            if "병목 섹터" in scan_mode:
+                seen_codes = set()
+                for sec in selected_sectors:
+                    sec_short = sec.split("(")[0].strip()
+                    for m_name, code, name in MERR_SECTORS[sec]:
+                        if code not in seen_codes:
+                            seen_codes.add(code)
+                            candidates_v.append({
+                                "섹터": sec_short, "시장": m_name,
+                                "종목코드": code, "종목명": name
+                            })
+            else:
+                pages_needed = max(1, (scan_scope // 2) // 100)
+                for m_code, m_name in [("KOSPI", "코스피"), ("KOSDAQ", "코스닥")]:
+                    for page in range(1, pages_needed + 1):
+                        url = f"https://m.stock.naver.com/api/stocks/marketValue/{m_code}?page={page}&pageSize=100"
+                        try:
+                            res = requests.get(url, headers=HEADERS, timeout=5)
+                            if res.status_code == 200:
+                                for s in res.json().get("stocks", []):
+                                    code = s.get("itemCode", "")
+                                    mkt_cap = parse_num(s.get("marketValue")) or 0
+                                    if len(code) == 6 and code.isdigit() and mkt_cap >= 1000:
+                                        candidates_v.append({
+                                            "섹터": "시총상위", "시장": m_name,
+                                            "종목코드": code, "종목명": s.get("stockName", "")
+                                        })
+                        except Exception:
+                            continue
+
+            # 2단계 & 3단계: 재무·수급 + 메르 3대 핵심 지표(OPM·외인지분변화·배당성향) 정밀 채점
+            def evaluate_merr_3step(item):
+                code = item["종목코드"]
                 try:
-                    res = requests.get(url, headers=HEADERS, timeout=5)
-                    if res.status_code == 200:
-                        for s in res.json().get("stocks", []):
-                            code = s.get("itemCode", "")
-                            mkt_cap = parse_num(s.get("marketValue")) or 0
-                            if len(code) == 6 and code.isdigit() and mkt_cap >= 1000:
-                                candidates_v.append({
-                                    "시장": m_name, "종목코드": code,
-                                    "종목명": s.get("stockName", ""),
-                                    "현재가": int(parse_num(s.get("closePrice")) or 0)
-                                })
+                    r1 = requests.get(f"https://m.stock.naver.com/api/stock/{code}/integration", headers=HEADERS, timeout=4)
+                    if r1.status_code != 200:
+                        return None
+                    d1 = r1.json()
+
+                    # 현재가 파싱
+                    cur_price = 0
+                    for price_key in ["closePrice", "nowPrice"]:
+                        if d1.get(price_key):
+                            cur_price = int(parse_num(d1.get(price_key)) or 0)
+                            break
+
+                    per, est_per, pbr, div_rate = None, None, None, 0.0
+                    for info in d1.get("totalInfos", []):
+                        k = info.get("key", "").replace(" ", "")
+                        v = parse_num(info.get("value"))
+                        if k == "PER":
+                            per = v
+                        elif "추정PER" in k or "미래PER" in k:
+                            est_per = v
+                        elif k == "PBR":
+                            pbr = v
+                        elif "배당수익률" in k and v is not None:
+                            div_rate = v
+                        elif k in ["현재가", "전일가"] and cur_price == 0 and v:
+                            cur_price = int(v)
+
+                    target_per = est_per if (est_per is not None and est_per > 0) else per
+                    if div_rate < min_div_cut:
+                        return None
+                    if target_per is None or target_per <= 0 or target_per > max_per_cut:
+                        return None
+
+                    # [메르 지표 ②] 외국인 지분율 변화 & 외인·기관 연속 순매수 추적
+                    trends = d1.get("dealTrendInfos", [])[:5]
+                    frgn_5d = sum(int(parse_num(t.get("foreignerPureBuyQuant")) or 0) for t in trends)
+                    orgn_5d = sum(int(parse_num(t.get("organPureBuyQuant")) or 0) for t in trends)
+
+                    # 외국인 지분율(외국인소진율) 5일 변화 계산
+                    frgn_hold_now = parse_num(trends[0].get("foreignerHoldRatio")) if len(trends) >= 1 else None
+                    frgn_hold_5d_ago = parse_num(trends[-1].get("foreignerHoldRatio")) if len(trends) >= 2 else None
+                    frgn_ratio_diff = round(frgn_hold_now - frgn_hold_5d_ago, 2) if (frgn_hold_now is not None and frgn_hold_5d_ago is not None) else 0.0
+
+                    # 연속 순매수 일수 카운트
+                    consec_buy_days = 0
+                    for t in trends:
+                        fb = int(parse_num(t.get("foreignerPureBuyQuant")) or 0)
+                        ob = int(parse_num(t.get("organPureBuyQuant")) or 0)
+                        if fb > 0 or ob > 0:
+                            consec_buy_days += 1
+                        else:
+                            break
+
+                    # 연간 재무제표 파싱
+                    r2 = requests.get(f"https://m.stock.naver.com/api/stock/{code}/finance/annual", headers=HEADERS, timeout=4)
+                    if r2.status_code != 200:
+                        return None
+                    metrics = {}
+                    for row in r2.json().get("financeInfo", {}).get("rowList", []):
+                        cols = row.get("columns", {})
+                        metrics[row.get("title", "")] = [
+                            parse_num(cols[k].get("value")) for k in sorted(cols.keys())
+                            if "(E)" not in k and parse_num(cols[k].get("value")) is not None
+                        ]
+
+                    ni_list = metrics.get("당기순이익", [])
+                    opm_list = metrics.get("영업이익률", [])
+                    debt_list = metrics.get("부채비율", [])
+                    quick_list = metrics.get("당좌비율", [])
+                    reserve_list = metrics.get("유보율", [])
+                    payout_list = metrics.get("배당성향", [])
+
+                    # 적자 기업 제외
+                    if not ni_list or ni_list[-1] <= 0:
+                        return None
+
+                    score = 0
+                    tags = []
+
+                    # [2단계: 샌드타이거 재무·밸류 기본 점수 (최대 6점)]
+                    if len(ni_list) >= 3 and all(x > 0 for x in ni_list[-3:]):
+                        score += 2
+                        tags.append("3년흑자")
+                    else:
+                        score += 1
+
+                    if target_per <= 12.0:
+                        score += 1
+                        tags.append("저PER")
+                    if pbr is not None and pbr <= 1.2:
+                        score += 1
+                        tags.append("저PBR")
+                    if debt_list and debt_list[-1] <= 120.0:
+                        score += 1
+                        tags.append("재무안정")
+                    if (quick_list and quick_list[-1] >= 100.0) or (reserve_list and reserve_list[-1] >= 500.0):
+                        score += 1
+
+                    # [3단계 메르 지표 ①: 영업이익률(OPM) 추이 — 가격 결정력 검증 (최대 2점)]
+                    latest_opm = round(opm_list[-1], 1) if opm_list else 0.0
+                    opm_trend_str = f"{latest_opm}%"
+                    if len(opm_list) >= 2:
+                        opm_diff = round(opm_list[-1] - opm_list[-2], 1)
+                        opm_trend_str = f"{latest_opm}%({opm_diff:+.1f}%p)"
+                        if opm_list[-1] >= opm_list[-2] and opm_list[-1] >= 10.0:
+                            score += 2
+                            tags.append("가격결정력(OPM↑)")
+                        elif opm_list[-1] >= opm_list[-2]:
+                            score += 1
+                            tags.append("마진방어")
+
+                    # [3단계 메르 지표 ②: 외국인 지분율 변화 & 스마트머니 연속 수급 (최대 4점)]
+                    if frgn_ratio_diff >= 0.05:
+                        score += 2
+                        tags.append(f"외인지분확대({frgn_ratio_diff:+.2f}%p)")
+                    elif frgn_ratio_diff > 0:
+                        score += 1
+
+                    supply = "매도우위"
+                    if frgn_5d > 0 and orgn_5d > 0:
+                        score += 2
+                        supply = f"쌍끌이({consec_buy_days}일연속)"
+                        tags.append("스마트머니쌍끌이")
+                    elif frgn_5d > 0 or orgn_5d > 0:
+                        score += 1
+                        supply = "외인순매수" if frgn_5d > 0 else "기관순매수"
+
+                    # [3단계 메르 지표 ③: 배당성향 및 주주환원 의지 (최대 2점)]
+                    latest_payout = round(payout_list[-1], 1) if payout_list else 0.0
+                    if latest_payout >= 25.0 or div_rate >= 3.5:
+                        score += 2
+                        tags.append("주주환원우수")
+                    elif latest_payout >= 15.0 or div_rate >= 2.0:
+                        score += 1
+
+                    return {
+                        "메르점수(14점)": score,
+                        "섹터": item["섹터"],
+                        "시장": item["시장"],
+                        "종목코드": code,
+                        "종목명": item["종목명"],
+                        "현재가_숫자": cur_price,
+                        "OPM추이": opm_trend_str,
+                        "외인지분변화": f"{frgn_ratio_diff:+.2f}%p",
+                        "배당성향(%)": latest_payout,
+                        "배당률(%)": round(div_rate, 2),
+                        "PER": round(target_per, 2),
+                        "5일수급": supply,
+                        "핵심강점": " ".join(tags)
+                    }
                 except Exception:
-                    continue
-
-        def evaluate_merr_sandtiger(item):
-            code = item["종목코드"]
-            try:
-                r1 = requests.get(f"https://m.stock.naver.com/api/stock/{code}/integration", headers=HEADERS, timeout=4)
-                if r1.status_code != 200:
-                    return None
-                d1 = r1.json()
-
-                per, est_per, pbr, div_rate, high_52w = None, None, None, 0.0, None
-                for info in d1.get("totalInfos", []):
-                    k = info.get("key", "").replace(" ", "")
-                    v = parse_num(info.get("value"))
-                    if k == "PER":
-                        per = v
-                    elif "추정PER" in k or "미래PER" in k:
-                        est_per = v
-                    elif k == "PBR":
-                        pbr = v
-                    elif "배당수익률" in k and v is not None:
-                        div_rate = v
-                    elif "52주최고" in k:
-                        high_52w = v
-
-                target_per = est_per if (est_per is not None and est_per > 0) else per
-                if div_rate < eff_min_div or div_rate > 15.0:
-                    return None
-                if target_per is None or target_per <= 0 or target_per > 15.0:
-                    return None
-                if pbr is None or pbr <= 0 or pbr > eff_max_pbr:
                     return None
 
-                trends = d1.get("dealTrendInfos", [])[:5]
-                frgn_5d = sum(int(parse_num(t.get("foreignerPureBuyQuant")) or 0) for t in trends)
-                orgn_5d = sum(int(parse_num(t.get("organPureBuyQuant")) or 0) for t in trends)
-
-                r2 = requests.get(f"https://m.stock.naver.com/api/stock/{code}/finance/annual", headers=HEADERS, timeout=4)
-                if r2.status_code != 200:
-                    return None
-                metrics = {}
-                for row in r2.json().get("financeInfo", {}).get("rowList", []):
-                    cols = row.get("columns", {})
-                    metrics[row.get("title", "")] = [
-                        parse_num(cols[k].get("value")) for k in sorted(cols.keys())
-                        if "(E)" not in k and parse_num(cols[k].get("value")) is not None
-                    ]
-
-                ni_list = metrics.get("당기순이익", [])
-                opm_list = metrics.get("영업이익률", [])
-                debt_list = metrics.get("부채비율", [])
-                quick_list = metrics.get("당좌비율", [])
-                reserve_list = metrics.get("유보율", [])
-                div_hist = metrics.get("시가배당률", [])
-
-                score = 0
-                tags = []
-
-                # [샌드타이거 기본] 3년 연속 흑자
-                if len(ni_list) >= 3 and all(x > 0 for x in ni_list[-3:]):
-                    score += 2
-                    tags.append("3년흑자")
-                elif len(ni_list) >= 1 and ni_list[-1] > 0:
-                    score += 1
-                else:
-                    return None
-
-                # [메르 핵심 1] 영업이익률(OPM) 추이 및 가격 결정력 검증 (+2점)
-                latest_opm = round(opm_list[-1], 1) if opm_list else 0.0
-                if len(opm_list) >= 2 and opm_list[-1] >= opm_list[-2] and opm_list[-1] >= 10.0:
-                    score += 2
-                    tags.append("이익률개선·고마진")
-                elif len(opm_list) >= 2 and opm_list[-1] >= opm_list[-2]:
-                    score += 1
-                    tags.append("이익률방어")
-
-                # [샌드타이거] 저PER · 재무안정 · 배당 · 저PBR
-                if target_per <= 10.0:
-                    score += 2
-                    tags.append("저PER")
-                else:
-                    score += 1
-
-                if debt_list and debt_list[-1] <= 100.0:
-                    score += 1
-                    tags.append("저부채")
-                if quick_list and quick_list[-1] >= 100.0:
-                    score += 1
-                if reserve_list and reserve_list[-1] >= 500.0:
-                    score += 1
-                if len(div_hist) >= 3 and all(x > 0 for x in div_hist[-3:]):
-                    score += 1
-                    tags.append("3년배당")
-                if pbr < 1.0:
-                    score += 1
-                    tags.append("저PBR")
-
-                drop_high = round((item["현재가"] / high_52w - 1) * 100, 1) if (high_52w and high_52w > 0) else 0
-                if drop_high <= -15.0:
-                    score += 1
-                    tags.append("눌림목")
-
-                # [메르 핵심 2] 스마트 머니(외국인·기관 쌍끌이) 가중 채점 (+2점)
-                supply = "매도우위"
-                if frgn_5d > 0 and orgn_5d > 0:
-                    score += 2
-                    supply = "쌍끌이순매수"
-                    tags.append("스마트머니유입")
-                elif frgn_5d > 0 or orgn_5d > 0:
-                    score += 1
-                    supply = "외인순매수" if frgn_5d > 0 else "기관순매수"
-
-                return {
-                    "종합점수(14점)": score, "시장": item["시장"], "종목코드": code,
-                    "종목명": item["종목명"], "현재가_숫자": item["현재가"],
-                    "배당률(%)": round(div_rate, 2), "영업이익률(%)": latest_opm,
-                    "PER": round(target_per, 2), "PBR": round(pbr, 2),
-                    "5일수급": supply, "핵심강점": " ".join(tags)
-                }
-            except Exception:
-                return None
-
-        fund_list = []
-        total_v = max(len(candidates_v), 1)
-        done_v = 0
-        with ThreadPoolExecutor(max_workers=20) as executor:
-            futures = [executor.submit(evaluate_merr_sandtiger, it) for it in candidates_v]
-            for f in as_completed(futures):
-                done_v += 1
-                if done_v % 25 == 0 or done_v == total_v:
+            fund_list = []
+            total_v = max(len(candidates_v), 1)
+            done_v = 0
+            with ThreadPoolExecutor(max_workers=15) as executor:
+                futures = [executor.submit(evaluate_merr_3step, it) for it in candidates_v]
+                for f in as_completed(futures):
+                    done_v += 1
                     p_bar.progress(20 + int(done_v / total_v * 55))
-                    status.text(f"2/3단계: 메르·샌드타이거 정밀 채점 중... ({done_v}/{total_v})")
-                r = f.result()
-                if r:
-                    fund_list.append(r)
+                    status.text(f"2/3단계: OPM·외인지분변화·배당성향 정밀 채점 중... ({done_v}/{total_v})")
+                    r = f.result()
+                    if r:
+                        fund_list.append(r)
 
-        if not fund_list:
-            status.empty()
-            p_bar.empty()
-            st.warning("조건을 통과한 종목이 없습니다. 기본 최소 배당률을 낮춰보세요.")
-        else:
-            top_v = pd.DataFrame(fund_list).sort_values(by=["종합점수(14점)", "영업이익률(%)"], ascending=[False, False]).head(12)
-            status.text("3/3단계: AI 5일 반등 확률 및 켈리 공식 최적 비중 계산 중...")
+            if not fund_list:
+                status.empty()
+                p_bar.empty()
+                st.warning("조건을 통과한 종목이 없습니다. 최대 허용 PER을 높이거나 최소 배당률을 낮춰보세요.")
+            else:
+                top_v = pd.DataFrame(fund_list).sort_values(by=["메르점수(14점)", "배당성향(%)"], ascending=[False, False]).head(12)
+                status.text("3/3단계: AI 5일 반등 확률 및 하프 켈리 매수 금액 계산 중...")
 
-            macro_cols = ["KOSPI_Ret_5d", "KOSPI_Above_MA60", "VIX_Level", "USDKRW_Ret_5d"]
-            stock_cols = ["Ret1", "Ret5", "Disp20", "Vol_Ratio"]
-            all_features = stock_cols + macro_cols
+                macro_cols = ["KOSPI_Ret_5d", "KOSPI_Above_MA60", "VIX_Level", "USDKRW_Ret_5d"]
+                stock_cols = ["Ret1", "Ret5", "Disp20", "Vol_Ratio"]
+                all_features = stock_cols + macro_cols
 
-            probs, k_ratios, k_amounts, tp_prices, sl_prices = [], [], [], [], []
-            for idx_r, (_, r) in enumerate(top_v.iterrows(), 1):
-                p_bar.progress(75 + int(idx_r / len(top_v) * 25))
-                suffix = ".KS" if r["시장"] == "코스피" else ".KQ"
-                p_val = 0.0
-                try:
-                    df_p = yf.download(f"{r['종목코드']}{suffix}", start="2021-01-01", progress=False)
-                    if isinstance(df_p.columns, pd.MultiIndex):
-                        df_p.columns = df_p.columns.get_level_values(0)
-                    df_p["Ret1"] = df_p["Close"].pct_change(1)
-                    df_p["Ret5"] = df_p["Close"].pct_change(5)
-                    df_p["Disp20"] = df_p["Close"] / df_p["Close"].rolling(20).mean() - 1
-                    df_p["Vol_Ratio"] = df_p["Volume"] / df_p["Volume"].rolling(20).mean()
-                    df_p = df_p.join(macro_df[macro_cols]).ffill()
-                    df_p["Target"] = ((df_p["High"].rolling(5).max().shift(-5) / df_p["Close"] - 1) >= 0.02).astype(int)
-                    clean_p = df_p.dropna(subset=all_features + ["Target"]).iloc[:-5]
-
-                    m = lgb.LGBMClassifier(n_estimators=100, learning_rate=0.03, max_depth=3, random_state=42, verbose=-1)
-                    m.fit(clean_p[all_features], clean_p["Target"])
-                    p_val = round(m.predict_proba(df_p[all_features].dropna().iloc[[-1]])[0][1] * 100, 1)
-                except Exception:
+                probs, k_ratios, k_amounts, tp_prices, sl_prices = [], [], [], [], []
+                for idx_r, (_, r) in enumerate(top_v.iterrows(), 1):
+                    p_bar.progress(75 + int(idx_r / len(top_v) * 25))
+                    suffix = ".KS" if r["시장"] == "코스피" else ".KQ"
                     p_val = 0.0
+                    cur_p_val = r["현재가_숫자"]
+                    try:
+                        df_p = yf.download(f"{r['종목코드']}{suffix}", start="2021-01-01", progress=False)
+                        if isinstance(df_p.columns, pd.MultiIndex):
+                            df_p.columns = df_p.columns.get_level_values(0)
+                        if cur_p_val == 0 and len(df_p) > 0:
+                            cur_p_val = int(df_p["Close"].iloc[-1])
 
-                probs.append(p_val)
-                if crash_guard and is_danger_market:
-                    ratio, amt = 0.0, 0
-                else:
-                    ratio, amt = calc_kelly_allocation(total_cash, p_val, tp_v, sl_v, kelly_fraction=k_frac)
-                k_ratios.append(ratio)
-                k_amounts.append(f"{amt:,}원")
-                tp_prices.append(f"{int(r['현재가_숫자'] * (1 + tp_v)):,}원")
-                sl_prices.append(f"{int(r['현재가_숫자'] * (1 - sl_v)):,}원")
+                        df_p["Ret1"] = df_p["Close"].pct_change(1)
+                        df_p["Ret5"] = df_p["Close"].pct_change(5)
+                        df_p["Disp20"] = df_p["Close"] / df_p["Close"].rolling(20).mean() - 1
+                        df_p["Vol_Ratio"] = df_p["Volume"] / df_p["Volume"].rolling(20).mean()
+                        df_p = df_p.join(macro_df[macro_cols]).ffill()
+                        df_p["Target"] = ((df_p["High"].rolling(5).max().shift(-5) / df_p["Close"] - 1) >= 0.02).astype(int)
+                        clean_p = df_p.dropna(subset=all_features + ["Target"]).iloc[:-5]
 
-            top_v["AI반등확률(%)"] = probs
-            top_v["켈리비중(%)"] = k_ratios
-            top_v["권장매수금"] = k_amounts
-            top_v["현재가"] = top_v["현재가_숫자"].apply(lambda x: f"{x:,}원")
-            top_v["목표익절가"] = tp_prices
-            top_v["손절기준가"] = sl_prices
-            top_v = top_v.drop(columns=["현재가_숫자"]).sort_values(by=["종합점수(14점)", "AI반등확률(%)"], ascending=[False, False])
+                        m = lgb.LGBMClassifier(n_estimators=100, learning_rate=0.03, max_depth=3, random_state=42, verbose=-1)
+                        m.fit(clean_p[all_features], clean_p["Target"])
+                        p_val = round(m.predict_proba(df_p[all_features].dropna().iloc[[-1]])[0][1] * 100, 1)
+                    except Exception:
+                        p_val = 0.0
 
-            status.empty()
-            p_bar.empty()
-            st.success(f"[{regime}] 메르·샌드타이거 × 켈리 공식 분석 완료! (적용 손익비 {tp_v/sl_v:.1f}:1)")
-            st.dataframe(top_v, use_container_width=True, hide_index=True)
+                    probs.append(p_val)
+                    if crash_guard and is_danger_market:
+                        ratio, amt = 0.0, 0
+                    else:
+                        ratio, amt = calc_kelly_allocation(total_cash, p_val, tp_v, sl_v, kelly_fraction=k_frac)
+                    k_ratios.append(ratio)
+                    k_amounts.append(f"{amt:,}원")
+                    tp_prices.append(f"{int(cur_p_val * (1 + tp_v)):,}원")
+                    sl_prices.append(f"{int(cur_p_val * (1 - sl_v)):,}원")
+                    top_v.loc[_, "현재가_숫자"] = cur_p_val
 
-            csv_v = top_v.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
-            st.download_button("📥 엑셀(CSV) 저장", data=csv_v, file_name=f"메르_샌드타이거_켈리_{datetime.today().strftime('%Y%m%d')}.csv")
+                top_v["AI반등확률(%)"] = probs
+                top_v["켈리비중(%)"] = k_ratios
+                top_v["권장매수금"] = k_amounts
+                top_v["현재가"] = top_v["현재가_숫자"].apply(lambda x: f"{int(x):,}원")
+                top_v["목표익절가"] = tp_prices
+                top_v["손절기준가"] = sl_prices
+                top_v = top_v.drop(columns=["현재가_숫자"]).sort_values(by=["메르점수(14점)", "AI반등확률(%)"], ascending=[False, False])
+
+                status.empty()
+                p_bar.empty()
+                st.success(f"[{regime}] 메르 3단계 × 샌드타이거 정밀 분석 완료!")
+                st.dataframe(top_v, use_container_width=True, hide_index=True)
+
+                csv_v = top_v.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
+                st.download_button("📥 엑셀(CSV) 저장", data=csv_v, file_name=f"메르3단계_샌드타이거_{datetime.today().strftime('%Y%m%d')}.csv")
 
 # ==============================================================================
-# [탭 2] 단타 슈팅 AI + 하프 켈리 (손익비 2:1 고정: 익절 +4% / 손절 -2%)
+# [탭 2] 단타 슈팅 AI + 하프 켈리
 # ==============================================================================
 with tab2:
     st.markdown("**거래량 · 이평선 · 캔들 · 시황 AI** 예측 승률에 **손익비 2:1(익절 +4% / 손절 -2%) 켈리 공식**을 결합했습니다.")
@@ -509,7 +611,7 @@ with tab3:
     st.markdown("**'절대 잃지 않는 승률법칙(켈리 비중 + 손익비 2:1 + 하락장 진입 금지)'**을 실제 과거 주가에 적용해 수익률을 검증합니다.")
     b1, b2, b3 = st.columns(3)
     with b1:
-        bt_code = st.text_input("검증할 종목코드 (6자리)", value="005930")
+        bt_code = st.text_input("검증할 종목코드 (6자리)", value="267260")
     with b2:
         bt_market = st.selectbox("시장 구분", ["코스피 (.KS)", "코스닥 (.KQ)"], index=0)
     with b3:
