@@ -12,7 +12,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 st.set_page_config(
-    page_title="테스타·메르·샌드타이거 AI",
+    page_title="통합 퀀트 AI 스캐너",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -68,8 +68,8 @@ def load_macro_data():
     df["USDKRW_Price"] = raw["KRW=X"]
     return df.dropna()
 
-st.title("📈 테스타·메르 통합 주식 AI")
-st.caption(f"기준일: {datetime.today().strftime('%Y-%m-%d')} | 5·25·75일선 테스타 주도주 × 메르·샌드타이거 가치주")
+st.title("📈 올인원 주식 AI 퀀트 스캐너")
+st.caption(f"기준일: {datetime.today().strftime('%Y-%m-%d')} | 단타 슈팅 × 테스타(5·25·75일선) × 메르·샌드타이거")
 
 with st.expander("💰 내 투자원금 및 켈리 공식(리스크 관리) 설정", expanded=True):
     c_cap1, c_cap2, c_cap3 = st.columns(3)
@@ -78,24 +78,176 @@ with st.expander("💰 내 투자원금 및 켈리 공식(리스크 관리) 설�
     with c_cap2:
         kelly_mode = st.selectbox("켈리 비중 강도", ["하프 켈리 (0.5배 · 권장)", "쿼터 켈리 (0.25배 · 보수적)", "풀 켈리 (1.0배 · 공격적)"], index=0)
     with c_cap3:
-        crash_guard = st.checkbox("약세장 매수 자동 축소·잠금 (VIX≥25)", value=True)
+        crash_guard = st.checkbox("약세장 매수 자동 잠금 (VIX≥25)", value=True)
 
     k_frac = 0.5 if "하프" in kelly_mode else (0.25 if "쿼터" in kelly_mode else 1.0)
 
-tab1, tab2, tab3 = st.tabs(["🎯 테스타(5·25·75일선) 주도주", "💎 메르·샌드타이거 가치주", "🛡️ 승률법칙 백테스트"])
+tab1, tab2, tab3, tab4 = st.tabs([
+    "⚡ 단타 슈팅 AI",
+    "🎯 테스타(5·25·75일선)",
+    "💎 메르·샌드타이거",
+    "🛡️ 승률법칙 백테스트"
+])
 
 # ==============================================================================
-# [탭 1] 테스타(Testa) 주식 고르기 (5일 · 25일 · 75일 이동평균선 세팅)
+# [탭 1] 단타 슈팅 AI + 하프 켈리 (손익비 2:1 고정: 익절 +4% / 손절 -2%)
 # ==============================================================================
 with tab1:
+    st.markdown("**거래량 급증 · 이평선 지지 · 강한 양봉 · 시황 AI** 예측 승률에 **손익비 2:1(+4% 익절 / -2% 손절) 켈리 공식**을 결합했습니다.")
+    c1, c2 = st.columns(2)
+    with c1:
+        scan_limit = st.slider("스캔 종목 수 (유동성 상위)", min_value=60, max_value=240, value=120, step=30, key="sl_short")
+    with c2:
+        strict_mode = st.selectbox("필터 강도", ["완화 모드 (추천 후보 다수)", "엄격 모드 (강한 급등주만)"], index=0, key="sb_short")
+
+    vol_cut = 1.1 if "완화" in strict_mode else 1.5
+    body_cut = 0.002 if "완화" in strict_mode else 0.01
+    strength_cut = 0.50 if "완화" in strict_mode else 0.70
+
+    if st.button("🚀 단타 슈팅 × 켈리 스캔 시작", type="primary", key="btn_short"):
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+
+        status_text.text("1/3단계: 코스피·코스닥·VIX 시황 분석 중...")
+        macro_df = load_macro_data()
+        latest_m = macro_df.iloc[-1]
+        is_danger_market = (latest_m["KOSPI_Above_MA75"] == 0) and (float(latest_m["VIX_Level"]) >= 25.0)
+
+        if crash_guard and is_danger_market:
+            st.error("🚨 [하락장 방어막 발동] 공포장(VIX≥25) 구간이므로 단타 진입 비중이 0%로 잠금 처리됩니다.")
+
+        status_text.text("2/3단계: 거래 활발 종목 일괄 다운로드 중...")
+        candidates = []
+        half_limit = scan_limit // 2
+        for m_code, m_name, suffix in [("KOSPI", "코스피", ".KS"), ("KOSDAQ", "코스닥", ".KQ")]:
+            url = f"https://m.stock.naver.com/api/stocks/marketValue/{m_code}?page=1&pageSize={half_limit}"
+            try:
+                res = requests.get(url, headers=HEADERS, timeout=5)
+                if res.status_code == 200:
+                    for s in res.json().get("stocks", []):
+                        code = s.get("itemCode", "")
+                        if len(code) == 6 and code.isdigit():
+                            candidates.append({
+                                "시장": m_name, "종목코드": code,
+                                "종목명": s.get("stockName", ""), "yf_ticker": f"{code}{suffix}"
+                            })
+            except Exception:
+                pass
+
+        ticker_list = [c["yf_ticker"] for c in candidates]
+        bulk_data = yf.download(ticker_list, period="2y", group_by="ticker", progress=False, threads=True)
+
+        features = [
+            "Vol_Ratio_5", "Vol_Ratio_20",
+            "Disparity_5", "Disparity_20", "MA5_MA20_Gap", "MA_Align_Score",
+            "Body_Return", "Close_Strength", "Upper_Shadow_Ratio", "Volatility",
+            "KOSPI_Ret_5d", "KOSPI_Above_MA25", "KOSDAQ_Ret_5d", "KOSDAQ_Above_MA25", "VIX_Level"
+        ]
+        results = []
+        total = max(len(candidates), 1)
+        tp_s, sl_s = 0.04, 0.02
+
+        for idx, item in enumerate(candidates, 1):
+            progress_bar.progress(int(idx / total * 100))
+            if idx % 15 == 0 or idx == total:
+                status_text.text(f"3/3단계: AI 슈팅 확률 & 켈리 비중 계산 중... ({idx}/{total})")
+
+            try:
+                df = bulk_data[item["yf_ticker"]].dropna().copy()
+                if len(df) < 100:
+                    continue
+
+                df["Vol_Ratio_5"] = df["Volume"] / df["Volume"].rolling(5).mean()
+                df["Vol_Ratio_20"] = df["Volume"] / df["Volume"].rolling(20).mean()
+                df["Trading_Value_Eok"] = (df["Close"] * df["Volume"]) / 100000000
+
+                df["MA5"] = df["Close"].rolling(5).mean()
+                df["MA20"] = df["Close"].rolling(20).mean()
+                df["MA60"] = df["Close"].rolling(60).mean()
+                df["Disparity_5"] = df["Close"] / df["MA5"] - 1
+                df["Disparity_20"] = df["Close"] / df["MA20"] - 1
+                df["MA5_MA20_Gap"] = df["MA5"] / df["MA20"] - 1
+                df["MA_Align_Score"] = (
+                    (df["Close"] > df["MA5"]).astype(int) +
+                    (df["MA5"] > df["MA20"]).astype(int) +
+                    (df["MA20"] > df["MA60"]).astype(int)
+                )
+
+                candle_range = (df["High"] - df["Low"]).replace(0, np.nan)
+                df["Body_Return"] = (df["Close"] - df["Open"]) / df["Open"]
+                df["Close_Strength"] = (df["Close"] - df["Low"]) / candle_range
+                df["Upper_Shadow_Ratio"] = (df["High"] - np.maximum(df["Open"], df["Close"])) / candle_range
+                df["Volatility"] = candle_range / df["Close"]
+                df = df.join(macro_df).ffill()
+
+                latest = df.iloc[-1]
+                if pd.isna(latest["Vol_Ratio_20"]) or pd.isna(latest["Close_Strength"]):
+                    continue
+
+                if not (
+                    latest["Trading_Value_Eok"] >= 50 and
+                    latest["Vol_Ratio_20"] >= vol_cut and
+                    latest["Body_Return"] > body_cut and
+                    latest["Close_Strength"] >= strength_cut and
+                    latest["Close"] > latest["MA20"]
+                ):
+                    continue
+
+                df["Target"] = ((df["High"].shift(-1) / df["Close"] - 1) >= 0.02).astype(int)
+                df_clean = df.dropna(subset=features + ["Target"]).iloc[:-1].copy()
+                if len(df_clean) < 120 or df_clean["Target"].nunique() < 2:
+                    continue
+
+                model = lgb.LGBMClassifier(n_estimators=100, learning_rate=0.03, max_depth=3, num_leaves=8, random_state=42, verbose=-1)
+                model.fit(df_clean[features], df_clean["Target"])
+                shoot_prob = round(model.predict_proba(df[features].iloc[[-1]])[0][1] * 100, 1)
+
+                if crash_guard and is_danger_market:
+                    k_ratio, k_amt = 0.0, 0
+                else:
+                    k_ratio, k_amt = calc_kelly_allocation(total_cash, shoot_prob, tp_s, sl_s, kelly_fraction=k_frac)
+
+                cur_p = int(latest["Close"])
+                results.append({
+                    "슈팅확률(%)": shoot_prob,
+                    "켈리비중(%)": k_ratio,
+                    "권장매수금": f"{k_amt:,}원",
+                    "종목명": item["종목명"],
+                    "종목코드": item["종목코드"],
+                    "현재가": f"{cur_p:,}원",
+                    "익절가(+4%)": f"{int(cur_p * 1.04):,}원",
+                    "손절가(-2%)": f"{int(cur_p * 0.98):,}원",
+                    "거래량배수": round(latest["Vol_Ratio_20"], 2),
+                    "캔들강도": round(latest["Close_Strength"], 2)
+                })
+            except Exception:
+                continue
+
+        status_text.empty()
+        progress_bar.empty()
+
+        if not results:
+            st.warning("현재 필터 조건에 부합하는 단타 종목이 없습니다.")
+        else:
+            res_df = pd.DataFrame(results).sort_values(by=["슈팅확률(%)", "거래량배수"], ascending=[False, False])
+            st.success(f"총 {len(res_df)}개의 단타 유망 종목과 켈리 매수 비중이 계산되었습니다!")
+            st.dataframe(res_df, use_container_width=True, hide_index=True)
+
+            csv_data = res_df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
+            st.download_button("📥 단타 추천 엑셀(CSV) 저장", data=csv_data, file_name=f"단타_켈리통합_{datetime.today().strftime('%Y%m%d')}.csv")
+
+# ==============================================================================
+# [탭 2] 테스타(Testa) 주식 고르기 (5일 · 25일 · 75일 이동평균선 세팅)
+# ==============================================================================
+with tab2:
     st.markdown("**① 거래대금 300억↑ · ② 52주 신고가 근접 · ③ 5·25·75일선 정배열 · ④ 25일선 기준 손절선**으로 주도주를 선별합니다.")
     tc1, tc2, tc3 = st.columns(3)
     with tc1:
-        t_scan_limit = st.slider("스캔 종목 수 (거래상위)", min_value=60, max_value=240, value=120, step=30)
+        t_scan_limit = st.slider("스캔 종목 수 (거래상위)", min_value=60, max_value=240, value=120, step=30, key="sl_testa")
     with tc2:
-        min_trade_eok = st.slider("최소 당일 거래대금 (억 원)", min_value=100, max_value=1000, value=300, step=100)
+        min_trade_eok = st.slider("최소 당일 거래대금 (억 원)", min_value=100, max_value=1000, value=300, step=100, key="sl_eok")
     with tc3:
-        high_gap_limit = st.slider("52주 최고가 대비 허용 이격 (%)", min_value=-25, max_value=-3, value=-12, step=1)
+        high_gap_limit = st.slider("52주 최고가 대비 허용 이격 (%)", min_value=-25, max_value=-3, value=-12, step=1, key="sl_gap")
 
     if st.button("🎯 테스타(5·25·75일선) 주도주 스캔 시작", type="primary", key="btn_testa"):
         p_bar = st.progress(0)
@@ -155,12 +307,10 @@ with tab1:
                 if len(df) < 120:
                     continue
 
-                # 1. 유동성(거래대금 및 5일/25일 평균 거래량 대비 급증)
                 df["Trading_Value_Eok"] = (df["Close"] * df["Volume"]) / 100000000
                 df["Vol_Ratio_5"] = df["Volume"] / df["Volume"].rolling(5).mean()
                 df["Vol_Ratio_25"] = df["Volume"] / df["Volume"].rolling(25).mean()
 
-                # 2. 신고가 이격 및 일본식 이동평균선 배열 (5일 · 25일 · 75일선)
                 df["High_52W"] = df["High"].rolling(250, min_periods=75).max()
                 df["From_52W_High"] = (df["Close"] / df["High_52W"] - 1) * 100
                 df["MA5"] = df["Close"].rolling(5).mean()
@@ -176,7 +326,6 @@ with tab1:
                     (df["MA25"] > df["MA75"]).astype(int)
                 )
 
-                # 3. 캔들 강도 및 테스타 지지선(5일 저가 & 25일선)
                 candle_range = (df["High"] - df["Low"]).replace(0, np.nan)
                 df["Body_Return"] = (df["Close"] - df["Open"]) / df["Open"]
                 df["Close_Strength"] = (df["Close"] - df["Low"]) / candle_range
@@ -188,10 +337,6 @@ with tab1:
                 if pd.isna(latest["Vol_Ratio_25"]) or pd.isna(latest["Close_Strength"]) or pd.isna(latest["MA75"]):
                     continue
 
-                # [테스타 5·25·75일선 핵심 필터]
-                # ① 당일 거래대금 기준 충족 & 25일 평균 대비 거래량 1.3배 이상
-                # ② 52주 최고가 대비 설정 이격 이내 (신고가 영역)
-                # ③ 종가 > 5일선 > 25일선 상향 추세 및 양봉 마감
                 if not (
                     latest["Trading_Value_Eok"] >= min_trade_eok and
                     latest["Vol_Ratio_25"] >= 1.3 and
@@ -203,14 +348,12 @@ with tab1:
                 ):
                     continue
 
-                # 4. 진입 전 손절선 확정 (5일 최저가와 25일 이평선 중 높은 지지선 채택, -1.5% ~ -4.5% 제한)
                 cur_p = float(latest["Close"])
                 raw_stop = max(float(latest["Low_5d"]), float(latest["MA25"]))
                 sl_pct = (cur_p - raw_stop) / cur_p
                 sl_pct = min(max(sl_pct, 0.015), 0.045)
-                tp_pct = sl_pct * 2.0  # 손익비 2:1
+                tp_pct = sl_pct * 2.0
 
-                # 5. LightGBM: 향후 3거래일 내 목표 익절률 도달 확률 예측
                 df["Target"] = ((df["High"].rolling(3).max().shift(-3) / df["Close"] - 1) >= tp_pct).astype(int)
                 df_clean = df.dropna(subset=features + ["Target"]).iloc[:-3].copy()
                 if len(df_clean) < 120 or df_clean["Target"].nunique() < 2:
@@ -220,7 +363,6 @@ with tab1:
                 model.fit(df_clean[features], df_clean["Target"])
                 win_prob = round(model.predict_proba(df[features].iloc[[-1]])[0][1] * 100, 1)
 
-                # 테스타 주도주 점수 (10점 만점)
                 t_score = 0
                 if latest["Trading_Value_Eok"] >= 1000:
                     t_score += 3
@@ -237,7 +379,7 @@ with tab1:
                     t_score += 1
 
                 if latest["MA_Align_Score"] == 3:
-                    t_score += 2  # 5 > 25 > 75 완전 정배열 보너스
+                    t_score += 2
                 if latest["Vol_Ratio_25"] >= 2.0:
                     t_score += 2
 
@@ -269,7 +411,7 @@ with tab1:
         p_bar.empty()
 
         if not testa_results:
-            st.warning("오늘 테스타(5·25·75일선 정배열 + 대금 300억↑ + 신고가 근접) 조건을 통과한 주도주가 없습니다. 슬라이더 조건을 조금 완화해 보세요.")
+            st.warning("오늘 테스타(5·25·75일선 정배열 + 대금 300억↑ + 신고가 근접) 조건을 통과한 주도주가 없습니다.")
         else:
             df_t = pd.DataFrame(testa_results).sort_values(by=["테스타점수", "거래대금(억)"], ascending=[False, False])
             st.success(f"총 {len(df_t)}개의 테스타형(5·25·75일선) 시장 주도주를 포착했습니다!")
@@ -279,15 +421,15 @@ with tab1:
             st.download_button("📥 테스타 주도주 엑셀(CSV) 저장", data=csv_t, file_name=f"테스타_5_25_75_{datetime.today().strftime('%Y%m%d')}.csv")
 
 # ==============================================================================
-# [탭 2] 메르·샌드타이거 가치·배당주
+# [탭 3] 메르·샌드타이거 가치·배당주
 # ==============================================================================
-with tab2:
+with tab3:
     st.markdown("**영업이익률(OPM) 추이 · 외국인 지분율 변화 · 배당성향 · 재무안정**을 결합한 중장기 가치·모멘텀 발굴기입니다.")
     col_s1, col_s2 = st.columns(2)
     with col_s1:
-        base_min_div = st.slider("최소 배당수익률 (%)", min_value=1.0, max_value=6.0, value=3.0, step=0.5)
+        base_min_div = st.slider("최소 배당수익률 (%)", min_value=1.0, max_value=6.0, value=3.0, step=0.5, key="sl_div")
     with col_s2:
-        scan_scope = st.slider("스캔 종목 범위 (시총 상위)", min_value=100, max_value=500, value=200, step=100)
+        scan_scope = st.slider("스캔 종목 범위 (시총 상위)", min_value=100, max_value=500, value=200, step=100, key="sl_val")
 
     if st.button("🔍 메르·샌드타이거 가치주 발굴 시작", type="primary", key="btn_merr_val"):
         p_bar2 = st.progress(0)
@@ -413,9 +555,9 @@ with tab2:
             st.dataframe(df_v, use_container_width=True, hide_index=True)
 
 # ==============================================================================
-# [탭 3] 켈리 공식 + 손익비 + 시황 필터 백테스팅 시뮬레이터
+# [탭 4] 켈리 공식 + 손익비 + 시황 필터 백테스팅 시뮬레이터
 # ==============================================================================
-with tab3:
+with tab4:
     st.markdown("**켈리 비중 + 손익비 2:1 + 약세장(75일선 하회) 진입 금지** 원칙의 과거 2년 실전 검증 시뮬레이터입니다.")
     b1, b2, b3 = st.columns(3)
     with b1:
